@@ -736,6 +736,7 @@ class SettingsActivity : BaseVaultActivity() {
             }
             pendingExportPassword = pass
             dialog.dismiss()
+            AutoLockManager.suppressNextBackgroundLock()
             exportBackupLauncher.launch("vault_backup_${System.currentTimeMillis()}.svb")
         }
 
@@ -767,6 +768,7 @@ class SettingsActivity : BaseVaultActivity() {
     }
 
     private fun promptImportBackupFilePicker() {
+        AutoLockManager.suppressNextBackgroundLock()
         importBackupLauncher.launch(arrayOf("*/*"))
     }
 

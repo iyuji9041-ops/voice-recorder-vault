@@ -46,7 +46,7 @@
         android:layout_width="match_parent"
         android:layout_height="54dp"
         android:background="@drawable/bg_glass_input"
-        android:hint="Enter 4-digit code"
+        android:hint="Enter 6+ digit code"
         android:textColor="#00E676"
         android:textColorHint="#55FFFFFF"
         android:paddingStart="16dp"
@@ -55,7 +55,6 @@
         android:gravity="center"
         android:textSize="20sp"
         android:textStyle="bold"
-        android:maxLength="12"
         android:layout_marginBottom="12dp" />
 
     <TextView

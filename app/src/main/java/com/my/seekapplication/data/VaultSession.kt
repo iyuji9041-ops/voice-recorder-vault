@@ -37,7 +37,9 @@ object VaultSession {
     @Synchronized
     fun lock(context: Context? = null) {
         activeRepository = null
-        VaultImageLoader.clearMemoryCache()
+        try {
+            VaultImageLoader.clearMemoryCache()
+        } catch (ignored: Throwable) {}
         context?.let { wipeAppCache(it) }
         Log.d(TAG, "Vault session locked. Keys zeroized and cache wiped.")
     }

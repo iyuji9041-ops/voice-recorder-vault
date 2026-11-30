@@ -207,7 +207,7 @@ object VaultSecurityManager {
     /**
      * Locks vault, clearing active session master key from RAM and wiping cache.
      */
-    fun lockVault(context: Context) {
+    fun lockVault(context: Context? = null) {
         VaultSession.lock(context)
     }
 

@@ -48,7 +48,7 @@ object VaultImageLoader {
         }
     }
 
-    private val loaderScope = CoroutineScope(Dispatchers.Main + Job())
+    private val loaderScope by lazy { CoroutineScope(Dispatchers.Main + Job()) }
     private val runningJobs = Collections.synchronizedMap(WeakHashMap<ImageView, Job>())
     private val cipherStream = VaultCipherStream()
 

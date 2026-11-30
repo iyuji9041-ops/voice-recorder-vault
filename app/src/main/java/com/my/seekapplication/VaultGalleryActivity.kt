@@ -460,21 +460,25 @@ class VaultGalleryActivity : BaseVaultActivity() {
         try {
             when (currentTab) {
                 "Photos" -> {
+                    AutoLockManager.suppressNextBackgroundLock()
                     pickVisualMediaLauncher.launch(
                         PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                     )
                 }
                 "Videos" -> {
+                    AutoLockManager.suppressNextBackgroundLock()
                     pickVisualMediaLauncher.launch(
                         PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)
                     )
                 }
                 "Audios" -> {
+                    AutoLockManager.suppressNextBackgroundLock()
                     openMultipleDocsLauncher.launch(arrayOf("audio/*"))
                 }
             }
         } catch (e: Exception) {
             Log.w(tag, "Photo Picker not supported; falling back to open multiple documents: ${e.message}")
+            AutoLockManager.suppressNextBackgroundLock()
             openMultipleDocsLauncher.launch(arrayOf("*/*"))
         }
     }
@@ -610,6 +614,7 @@ class VaultGalleryActivity : BaseVaultActivity() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             try {
                 val deleteRequest = MediaStore.createDeleteRequest(contentResolver, uris)
+                AutoLockManager.suppressNextBackgroundLock()
                 deleteOriginalsLauncher.launch(
                     IntentSenderRequest.Builder(deleteRequest.intentSender).build()
                 )

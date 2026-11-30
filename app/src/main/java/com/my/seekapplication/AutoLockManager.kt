@@ -25,28 +25,54 @@ object AutoLockManager {
     private var backgroundTimestamp = 0L
     private var isScreenOff = false
 
-    private fun getPrefs(context: Context): SharedPreferences {
-        return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    @Volatile
+    private var suppressNextBackgroundLock = false
+
+    internal var testPrefs: SharedPreferences? = null
+    internal var clockProvider: () -> Long = { SystemClock.elapsedRealtime() }
+
+    internal fun resetForTesting() {
+        activeVaultActivitiesCount.set(0)
+        backgroundTimestamp = 0L
+        isScreenOff = false
+        suppressNextBackgroundLock = false
+        testPrefs = null
+        clockProvider = { SystemClock.elapsedRealtime() }
     }
 
-    fun getGracePeriodSeconds(context: Context): Int {
+    private fun getPrefs(context: Context?): SharedPreferences {
+        return testPrefs ?: context!!.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    }
+
+    fun getGracePeriodSeconds(context: Context?): Int {
         return getPrefs(context).getInt(KEY_GRACE_PERIOD, 0) // Default: 0 (Immediate)
     }
 
-    fun setGracePeriodSeconds(context: Context, seconds: Int) {
+    fun setGracePeriodSeconds(context: Context?, seconds: Int) {
         getPrefs(context).edit().putInt(KEY_GRACE_PERIOD, seconds).apply()
     }
 
-    fun isGracePeriodExpired(context: Context): Boolean {
+    /**
+     * Suppresses the immediate background auto-lock once when an external system picker
+     * or permission prompt temporarily stops the foreground vault activity.
+     */
+    fun suppressNextBackgroundLock() {
+        suppressNextBackgroundLock = true
+    }
+
+    fun isGracePeriodExpired(context: Context?): Boolean {
         if (!VaultSession.isUnlocked) return true
 
         val graceSeconds = getGracePeriodSeconds(context)
-        if (graceSeconds == 0 && (activeVaultActivitiesCount.get() <= 0 || isScreenOff)) {
+        if (graceSeconds == 0 && isScreenOff) {
             return true
         }
 
         if (backgroundTimestamp > 0L) {
-            val elapsedMs = SystemClock.elapsedRealtime() - backgroundTimestamp
+            if (graceSeconds == 0) {
+                return true
+            }
+            val elapsedMs = clockProvider() - backgroundTimestamp
             val graceMs = graceSeconds * 1000L
             if (elapsedMs >= graceMs) {
                 return true
@@ -56,14 +82,41 @@ object AutoLockManager {
         return false
     }
 
-    fun onActivityStarted(activity: Activity) {
-        if (!VaultSession.isUnlocked || isGracePeriodExpired(activity)) {
-            lockAndFinish(activity)
-            return
+    internal fun onVaultForegrounded(context: Context?): Boolean {
+        if (!VaultSession.isUnlocked || isGracePeriodExpired(context)) {
+            lockVault(context)
+            return false
         }
         isScreenOff = false
         backgroundTimestamp = 0L
+        suppressNextBackgroundLock = false
         activeVaultActivitiesCount.incrementAndGet()
+        return true
+    }
+
+    internal fun onVaultBackgrounded(context: Context?): Boolean {
+        val remaining = activeVaultActivitiesCount.decrementAndGet()
+        if (remaining <= 0) {
+            activeVaultActivitiesCount.set(0)
+            if (suppressNextBackgroundLock) {
+                suppressNextBackgroundLock = false
+                backgroundTimestamp = 0L
+                return false
+            }
+            backgroundTimestamp = clockProvider()
+            val graceSec = getGracePeriodSeconds(context)
+            if (graceSec == 0) {
+                lockVault(context)
+                return true
+            }
+        }
+        return false
+    }
+
+    fun onActivityStarted(activity: Activity) {
+        if (!onVaultForegrounded(activity)) {
+            finishActivitySafely(activity)
+        }
     }
 
     fun onActivityResumed(activity: Activity) {
@@ -71,51 +124,53 @@ object AutoLockManager {
             lockAndFinish(activity)
             return
         }
+        suppressNextBackgroundLock = false
         backgroundTimestamp = 0L
     }
 
     fun onActivityStopped(activity: Activity) {
-        val remaining = activeVaultActivitiesCount.decrementAndGet()
-        if (remaining <= 0) {
-            activeVaultActivitiesCount.set(0)
-            backgroundTimestamp = SystemClock.elapsedRealtime()
-            val graceSec = getGracePeriodSeconds(activity)
-            if (graceSec == 0) {
-                // Immediate auto-lock
-                lockAndFinish(activity)
-            }
+        if (onVaultBackgrounded(activity)) {
+            finishActivitySafely(activity)
         }
     }
 
     fun onScreenOff(context: Context) {
         isScreenOff = true
-        backgroundTimestamp = SystemClock.elapsedRealtime()
+        suppressNextBackgroundLock = false
+        backgroundTimestamp = clockProvider()
         val graceSec = getGracePeriodSeconds(context)
         if (graceSec == 0) {
             lockVault(context)
         }
     }
 
-    fun lockVault(context: Context) {
+    fun lockVault(context: Context?) {
         VaultSecurityManager.lockVault(context)
         backgroundTimestamp = 0L
         isScreenOff = false
+        suppressNextBackgroundLock = false
         activeVaultActivitiesCount.set(0)
 
         // Broadcast to finish all open vault activities
-        try {
-            val intent = Intent(ACTION_VAULT_LOCKED)
-            intent.setPackage(context.packageName)
-            context.sendBroadcast(intent)
-        } catch (e: Exception) {
-            Log.e(TAG, "Error broadcasting lock event: ${e.message}")
+        if (context != null) {
+            try {
+                val intent = Intent(ACTION_VAULT_LOCKED)
+                intent.setPackage(context.packageName)
+                context.sendBroadcast(intent)
+            } catch (e: Exception) {
+                Log.e(TAG, "Error broadcasting lock event: ${e.message}")
+            }
+        }
+    }
+
+    private fun finishActivitySafely(activity: Activity) {
+        if (!activity.isFinishing && !activity.isDestroyed) {
+            activity.finish()
         }
     }
 
     fun lockAndFinish(activity: Activity) {
         lockVault(activity)
-        if (!activity.isFinishing && !activity.isDestroyed) {
-            activity.finish()
-        }
+        finishActivitySafely(activity)
     }
 }

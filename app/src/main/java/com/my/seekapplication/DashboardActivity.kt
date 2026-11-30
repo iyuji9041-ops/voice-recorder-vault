@@ -190,26 +190,43 @@ class DashboardActivity : AppCompatActivity() {
 
         btnCancel.setOnClickListener { dialog.dismiss() }
 
+        var isChecking = false
         patternView.onPatternListener = { pattern ->
-            when (val result = VaultSecurityManager.checkPassword(this, pattern)) {
-                VaultSecurityManager.PasswordCheckResult.REAL -> {
-                    dialog.dismiss()
-                    launchVaultGallery(isDecoy = false)
-                }
-                VaultSecurityManager.PasswordCheckResult.DECOY -> {
-                    dialog.dismiss()
-                    launchVaultGallery(isDecoy = true)
-                }
-                VaultSecurityManager.PasswordCheckResult.LOCKED_OUT -> {
-                    patternView.setErrorState(true)
-                    dialog.dismiss()
-                    showLockoutAlert()
-                }
-                VaultSecurityManager.PasswordCheckResult.INVALID -> {
-                    patternView.setErrorState(true)
-                    Toast.makeText(this, "Wrong Pattern! Incorrect entry.", Toast.LENGTH_SHORT).show()
-                    patternView.postDelayed({ patternView.resetPattern() }, 800)
-                }
+            if (!isChecking) {
+                isChecking = true
+                patternView.isEnabled = false
+                tvSubtitle.text = "Verifying pattern..."
+
+                Thread {
+                    val result = VaultSecurityManager.checkPassword(applicationContext, pattern)
+                    runOnUiThread {
+                        isChecking = false
+                        if (isFinishing || isDestroyed || !dialog.isShowing) return@runOnUiThread
+                        patternView.isEnabled = true
+                        tvSubtitle.text = "Connect dots to unlock"
+
+                        when (result) {
+                            VaultSecurityManager.PasswordCheckResult.REAL -> {
+                                dialog.dismiss()
+                                launchVaultGallery(isDecoy = false)
+                            }
+                            VaultSecurityManager.PasswordCheckResult.DECOY -> {
+                                dialog.dismiss()
+                                launchVaultGallery(isDecoy = true)
+                            }
+                            VaultSecurityManager.PasswordCheckResult.LOCKED_OUT -> {
+                                patternView.setErrorState(true)
+                                dialog.dismiss()
+                                showLockoutAlert()
+                            }
+                            VaultSecurityManager.PasswordCheckResult.INVALID -> {
+                                patternView.setErrorState(true)
+                                Toast.makeText(this, "Wrong Pattern! Incorrect entry.", Toast.LENGTH_SHORT).show()
+                                patternView.postDelayed({ patternView.resetPattern() }, 800)
+                            }
+                        }
+                    }
+                }.start()
             }
         }
 
@@ -256,27 +273,47 @@ class DashboardActivity : AppCompatActivity() {
         }
         dialogSetButton.text = "UNLOCK"
 
+        var isChecking = false
         dialogSetButton.setOnClickListener {
+            if (isChecking) return@setOnClickListener
             val entered = dialogInput.text.toString().trim()
-
-            when (VaultSecurityManager.checkPassword(this, entered)) {
-                VaultSecurityManager.PasswordCheckResult.REAL -> {
-                    dialog.dismiss()
-                    launchVaultGallery(isDecoy = false)
-                }
-                VaultSecurityManager.PasswordCheckResult.DECOY -> {
-                    dialog.dismiss()
-                    launchVaultGallery(isDecoy = true)
-                }
-                VaultSecurityManager.PasswordCheckResult.LOCKED_OUT -> {
-                    dialog.dismiss()
-                    showLockoutAlert()
-                }
-                VaultSecurityManager.PasswordCheckResult.INVALID -> {
-                    dialogInput.text.clear()
-                    Toast.makeText(this, "Wrong ${if (isPin) "PIN" else "Password"}! Incorrect entry.", Toast.LENGTH_SHORT).show()
-                }
+            if (entered.isEmpty()) {
+                Toast.makeText(this, "Please enter your ${if (isPin) "PIN" else "Password"}.", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
             }
+
+            isChecking = true
+            dialogSetButton.isEnabled = false
+            dialogSetButton.text = "UNLOCKING..."
+
+            Thread {
+                val result = VaultSecurityManager.checkPassword(applicationContext, entered)
+                runOnUiThread {
+                    isChecking = false
+                    if (isFinishing || isDestroyed || !dialog.isShowing) return@runOnUiThread
+                    dialogSetButton.isEnabled = true
+                    dialogSetButton.text = "UNLOCK"
+
+                    when (result) {
+                        VaultSecurityManager.PasswordCheckResult.REAL -> {
+                            dialog.dismiss()
+                            launchVaultGallery(isDecoy = false)
+                        }
+                        VaultSecurityManager.PasswordCheckResult.DECOY -> {
+                            dialog.dismiss()
+                            launchVaultGallery(isDecoy = true)
+                        }
+                        VaultSecurityManager.PasswordCheckResult.LOCKED_OUT -> {
+                            dialog.dismiss()
+                            showLockoutAlert()
+                        }
+                        VaultSecurityManager.PasswordCheckResult.INVALID -> {
+                            dialogInput.text.clear()
+                            Toast.makeText(this, "Wrong ${if (isPin) "PIN" else "Password"}! Incorrect entry.", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }
+            }.start()
         }
 
         activeDialog = dialog
@@ -317,8 +354,10 @@ class DashboardActivity : AppCompatActivity() {
         etAnswer.hint = "XXXX-XXXX-XXXX-XXXX"
 
         var verifiedRecoveryCode: String? = null
+        var isChecking = false
 
         btnSubmit.setOnClickListener {
+            if (isChecking) return@setOnClickListener
             if (verifiedRecoveryCode == null) {
                 val code = etAnswer.text.toString().trim()
                 if (code.length < 10) {
@@ -326,33 +365,46 @@ class DashboardActivity : AppCompatActivity() {
                     return@setOnClickListener
                 }
 
-                // Verify recovery code by unwrapping master key
-                val success = VaultSecurityManager.recoverWithRecoveryCode(this, code)
-                if (success) {
-                    verifiedRecoveryCode = code
-                    etAnswer.visibility = View.GONE
-                    etNewPass.visibility = View.VISIBLE
-                    tvSubtitle.text = "Identity verified! Set your new vault credential."
-                    tvQuestion.text = "Enter New Vault Key:"
+                isChecking = true
+                val prevText = btnSubmit.text
+                btnSubmit.isEnabled = false
+                btnSubmit.text = "VERIFYING..."
 
-                    val lockType = VaultSecurityManager.getLockType(this)
-                    if (lockType == VaultSecurityManager.LockType.PIN) {
-                        etNewPass.inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD
-                        etNewPass.hint = "New Numeric PIN (6+ digits)"
-                    } else {
-                        etNewPass.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
-                        etNewPass.hint = "New Password (8+ chars)"
+                Thread {
+                    val success = VaultSecurityManager.recoverWithRecoveryCode(applicationContext, code)
+                    runOnUiThread {
+                        isChecking = false
+                        if (isFinishing || isDestroyed || !dialog.isShowing) return@runOnUiThread
+                        btnSubmit.isEnabled = true
+
+                        if (success) {
+                            verifiedRecoveryCode = code
+                            etAnswer.visibility = View.GONE
+                            etNewPass.visibility = View.VISIBLE
+                            tvSubtitle.text = "Identity verified! Set your new vault credential."
+                            tvQuestion.text = "Enter New Vault Key:"
+
+                            val lockType = VaultSecurityManager.getLockType(this)
+                            if (lockType == VaultSecurityManager.LockType.PIN) {
+                                etNewPass.inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD
+                                etNewPass.hint = "New Numeric PIN (6+ digits)"
+                            } else {
+                                etNewPass.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+                                etNewPass.hint = "New Password (8+ chars)"
+                            }
+                            btnSubmit.text = "SAVE NEW KEY"
+                            Toast.makeText(this, "Recovery Code Verified!", Toast.LENGTH_SHORT).show()
+                        } else {
+                            btnSubmit.text = prevText
+                            if (VaultSecurityManager.isRecoveryLockedOut(this)) {
+                                dialog.dismiss()
+                                Toast.makeText(this, "Too many wrong attempts. Recovery locked.", Toast.LENGTH_LONG).show()
+                            } else {
+                                Toast.makeText(this, "Invalid Recovery Code!", Toast.LENGTH_SHORT).show()
+                            }
+                        }
                     }
-                    btnSubmit.text = "SAVE NEW KEY"
-                    Toast.makeText(this, "Recovery Code Verified!", Toast.LENGTH_SHORT).show()
-                } else {
-                    if (VaultSecurityManager.isRecoveryLockedOut(this)) {
-                        dialog.dismiss()
-                        Toast.makeText(this, "Too many wrong attempts. Recovery locked.", Toast.LENGTH_LONG).show()
-                    } else {
-                        Toast.makeText(this, "Invalid Recovery Code!", Toast.LENGTH_SHORT).show()
-                    }
-                }
+                }.start()
             } else {
                 val newKey = etNewPass.text.toString().trim()
                 val lockType = VaultSecurityManager.getLockType(this)
@@ -366,18 +418,33 @@ class DashboardActivity : AppCompatActivity() {
                     return@setOnClickListener
                 }
 
-                val resetSuccess = VaultSecurityManager.resetVaultPasswordWithRecoveryCode(
-                    context = this,
-                    recoveryCode = verifiedRecoveryCode!!,
-                    newKey = newKey
-                )
-                if (resetSuccess) {
-                    Toast.makeText(this, "Vault password reset successfully!", Toast.LENGTH_SHORT).show()
-                    dialog.dismiss()
-                    launchVaultGallery(isDecoy = false)
-                } else {
-                    Toast.makeText(this, "Failed resetting password.", Toast.LENGTH_SHORT).show()
-                }
+                val code = verifiedRecoveryCode!!
+                isChecking = true
+                val prevText = btnSubmit.text
+                btnSubmit.isEnabled = false
+                btnSubmit.text = "SAVING..."
+
+                Thread {
+                    val resetSuccess = VaultSecurityManager.resetVaultPasswordWithRecoveryCode(
+                        context = applicationContext,
+                        recoveryCode = code,
+                        newKey = newKey
+                    )
+                    runOnUiThread {
+                        isChecking = false
+                        if (isFinishing || isDestroyed || !dialog.isShowing) return@runOnUiThread
+                        btnSubmit.isEnabled = true
+
+                        if (resetSuccess) {
+                            Toast.makeText(this, "Vault password reset successfully!", Toast.LENGTH_SHORT).show()
+                            dialog.dismiss()
+                            launchVaultGallery(isDecoy = false)
+                        } else {
+                            btnSubmit.text = prevText
+                            Toast.makeText(this, "Failed resetting password.", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }.start()
             }
         }
 

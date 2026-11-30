@@ -528,26 +528,48 @@ class VoiceRecorderActivity : AppCompatActivity() {
 
         btnCancel.setOnClickListener { dialog.dismiss() }
 
+        var isChecking = false
+        val originalSubmitText = btnSubmit.text
         btnSubmit.setOnClickListener {
+            if (isChecking) return@setOnClickListener
             val code = etInput.text.toString().trim()
-            if (VaultSecurityManager.checkDoorPasscode(this, code)) {
-                dialog.dismiss()
-                val intent = Intent(this, DashboardActivity::class.java)
-                startActivity(intent)
-            } else {
-                etInput.text.clear()
-                if (VaultSecurityManager.isDoorLockedOut(this)) {
-                    dialog.dismiss()
-                    val sec = (VaultSecurityManager.getDoorLockoutRemainingMs(this) / 1000) + 1
-                    AlertDialog.Builder(this)
-                        .setTitle("Door Locked Out")
-                        .setMessage("Too many failed attempts. Entrance locked for $sec seconds.")
-                        .setPositiveButton("OK", null)
-                        .show()
-                } else {
-                    Toast.makeText(this, "Incorrect Door Passcode!", Toast.LENGTH_SHORT).show()
-                }
+            if (code.isEmpty()) {
+                Toast.makeText(this, "Please enter your Door Passcode.", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
             }
+
+            isChecking = true
+            btnSubmit.isEnabled = false
+            btnSubmit.text = "CHECKING..."
+
+            Thread {
+                val isValid = VaultSecurityManager.checkDoorPasscode(applicationContext, code)
+                runOnUiThread {
+                    isChecking = false
+                    if (isFinishing || isDestroyed || !dialog.isShowing) return@runOnUiThread
+                    btnSubmit.isEnabled = true
+                    btnSubmit.text = originalSubmitText
+
+                    if (isValid) {
+                        dialog.dismiss()
+                        val intent = Intent(this, DashboardActivity::class.java)
+                        startActivity(intent)
+                    } else {
+                        etInput.text.clear()
+                        if (VaultSecurityManager.isDoorLockedOut(this)) {
+                            dialog.dismiss()
+                            val sec = (VaultSecurityManager.getDoorLockoutRemainingMs(this) / 1000) + 1
+                            AlertDialog.Builder(this)
+                                .setTitle("Door Locked Out")
+                                .setMessage("Too many failed attempts. Entrance locked for $sec seconds.")
+                                .setPositiveButton("OK", null)
+                                .show()
+                        } else {
+                            Toast.makeText(this, "Incorrect Door Passcode!", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }
+            }.start()
         }
 
         dialog.show()
@@ -813,29 +835,46 @@ class VoiceRecorderActivity : AppCompatActivity() {
         tvQuestion.text = "Recovery Code:"
         etAnswer.hint = "XXXX-XXXX-XXXX-XXXX"
 
+        var isChecking = false
+        val originalSubmitText = btnSubmit.text
         btnSubmit.setOnClickListener {
+            if (isChecking) return@setOnClickListener
             val code = etAnswer.text.toString().trim()
             if (code.length < 10) {
                 Toast.makeText(this, "Please enter your 16-character recovery code.", Toast.LENGTH_SHORT).show()
                 return@setOnClickListener
             }
 
-            if (VaultSecurityManager.recoverWithRecoveryCode(this, code)) {
-                dialog.dismiss()
-                Toast.makeText(this, "Identity Verified!", Toast.LENGTH_SHORT).show()
-                val intent = Intent(this, DashboardActivity::class.java).apply {
-                    putExtra("START_RECOVERY", true)
+            isChecking = true
+            btnSubmit.isEnabled = false
+            btnSubmit.text = "VERIFYING..."
+
+            Thread {
+                val recovered = VaultSecurityManager.recoverWithRecoveryCode(applicationContext, code)
+                runOnUiThread {
+                    isChecking = false
+                    if (isFinishing || isDestroyed || !dialog.isShowing) return@runOnUiThread
+                    btnSubmit.isEnabled = true
+                    btnSubmit.text = originalSubmitText
+
+                    if (recovered) {
+                        dialog.dismiss()
+                        Toast.makeText(this, "Identity Verified!", Toast.LENGTH_SHORT).show()
+                        val intent = Intent(this, DashboardActivity::class.java).apply {
+                            putExtra("START_RECOVERY", true)
+                        }
+                        startActivity(intent)
+                    } else {
+                        if (VaultSecurityManager.isRecoveryLockedOut(this)) {
+                            dialog.dismiss()
+                            val sec = (VaultSecurityManager.getRecoveryLockoutRemainingMs(this) / 1000) + 1
+                            Toast.makeText(this, "Too many wrong attempts. Recovery locked for $sec seconds.", Toast.LENGTH_LONG).show()
+                        } else {
+                            Toast.makeText(this, "Invalid Recovery Code!", Toast.LENGTH_SHORT).show()
+                        }
+                    }
                 }
-                startActivity(intent)
-            } else {
-                if (VaultSecurityManager.isRecoveryLockedOut(this)) {
-                    dialog.dismiss()
-                    val sec = (VaultSecurityManager.getRecoveryLockoutRemainingMs(this) / 1000) + 1
-                    Toast.makeText(this, "Too many wrong attempts. Recovery locked for $sec seconds.", Toast.LENGTH_LONG).show()
-                } else {
-                    Toast.makeText(this, "Invalid Recovery Code!", Toast.LENGTH_SHORT).show()
-                }
-            }
+            }.start()
         }
 
         btnCancel.setOnClickListener { dialog.dismiss() }
