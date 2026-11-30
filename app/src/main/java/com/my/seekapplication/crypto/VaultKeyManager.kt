@@ -181,10 +181,13 @@ class VaultKeyManager(
         cipherInner.init(Cipher.ENCRYPT_MODE, pbeKey, GCMParameterSpec(GCM_TAG_LENGTH_BITS, ivInner))
         val innerCiphertext = cipherInner.doFinal(masterKey.encoded)
 
-        // Outer wrapping with Keystore key
-        val ivOuter = ByteArray(GCM_IV_SIZE_BYTES).also { secureRandom.nextBytes(it) }
+        // Outer wrapping with Keystore key.
+        // Android Keystore keys REQUIRE randomized encryption: a caller-provided IV throws
+        // InvalidAlgorithmParameterException ("Caller-provided IV not permitted") and made vault
+        // setup fail. Let the Keystore generate the IV and read it back from cipher.iv.
         val cipherOuter = Cipher.getInstance("AES/GCM/NoPadding")
-        cipherOuter.init(Cipher.ENCRYPT_MODE, keystoreKey, GCMParameterSpec(GCM_TAG_LENGTH_BITS, ivOuter))
+        cipherOuter.init(Cipher.ENCRYPT_MODE, keystoreKey)
+        val ivOuter = cipherOuter.iv
         val outerCiphertext = cipherOuter.doFinal(innerCiphertext)
 
         return WrappedKeyData(salt, ivInner, ivOuter, outerCiphertext)

@@ -45,6 +45,10 @@ object SetupWizardManager {
 
     var testPrefs: SharedPreferences? = null
 
+    /** Last failure reason from commitSetup(), shown to the user to make debugging easier. */
+    @Volatile
+    var lastCommitError: String? = null
+
     private fun getPrefs(context: Context?): SharedPreferences {
         return testPrefs ?: context!!.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     }
@@ -158,6 +162,7 @@ object SetupWizardManager {
         val secAnswer = prefs.getString(KEY_STAGED_SEC_ANSWER, null)
 
         val keyManager = VaultKeyManager(context)
+        lastCommitError = null
 
         try {
             // 1. Configure Door Passcode (Layer 1)
@@ -204,6 +209,7 @@ object SetupWizardManager {
             return true
         } catch (e: Exception) {
             android.util.Log.e("SetupWizardManager", "Failed committing vault setup: ${e.message}", e)
+            lastCommitError = "${e.javaClass.simpleName}: ${e.message}"
             return false
         }
     }

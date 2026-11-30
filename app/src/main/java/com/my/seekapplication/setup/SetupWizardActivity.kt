@@ -422,14 +422,30 @@ class SetupWizardActivity : AppCompatActivity() {
         }
     }
 
+    @Volatile
+    private var isCommitting = false
+
     private fun finishAndCommit() {
-        val success = SetupWizardManager.commitSetup(this)
-        if (success) {
-            Toast.makeText(this, "Vault Setup Complete! Opening Vault...", Toast.LENGTH_SHORT).show()
-            launchVault()
-        } else {
-            Toast.makeText(this, "Error committing setup. Please try again.", Toast.LENGTH_SHORT).show()
-        }
+        if (isCommitting) return
+        isCommitting = true
+        Toast.makeText(this, "Setting up your vault, please wait...", Toast.LENGTH_SHORT).show()
+
+        // PBKDF2 (600,000 iterations) runs 3 times during setup. That can take several seconds
+        // on slower phones, so never run it on the main thread.
+        Thread {
+            val success = SetupWizardManager.commitSetup(applicationContext)
+            runOnUiThread {
+                isCommitting = false
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                if (success) {
+                    Toast.makeText(this, "Vault Setup Complete! Opening Vault...", Toast.LENGTH_SHORT).show()
+                    launchVault()
+                } else {
+                    val reason = SetupWizardManager.lastCommitError ?: "unknown error"
+                    Toast.makeText(this, "Error committing setup: $reason", Toast.LENGTH_LONG).show()
+                }
+            }
+        }.start()
     }
 
     private fun launchVault() {
