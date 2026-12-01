@@ -72,6 +72,7 @@ import java.util.Locale
 class VoiceRecorderActivity : AppCompatActivity() {
 
     private val tag = "VoiceRecorder"
+    private val prefAlphaNoticeAccepted = "has_acknowledged_alpha_notice"
     private val prefFirstTimeTutorial = "has_seen_first_launch_tutorial"
 
     private lateinit var tvTimer: TextView
@@ -789,6 +790,28 @@ class VoiceRecorderActivity : AppCompatActivity() {
 
     private fun showFirstLaunchTutorialIfNeeded() {
         val prefs = getSharedPreferences("AppTutorialPrefs", Context.MODE_PRIVATE)
+        if (!prefs.getBoolean(prefAlphaNoticeAccepted, false)) {
+            val alphaDialog = Dialog(this)
+            alphaDialog.setContentView(R.layout.dialog_alpha_notice)
+            alphaDialog.window?.let { window ->
+                window.setBackgroundDrawableResource(android.R.color.transparent)
+                window.setDimAmount(0.85f)
+            }
+
+            alphaDialog.findViewById<Button>(R.id.btnAlphaNoticeContinue).setOnClickListener {
+                prefs.edit().putBoolean(prefAlphaNoticeAccepted, true).apply()
+                alphaDialog.dismiss()
+                showTutorialDialogIfNeeded(prefs)
+            }
+            alphaDialog.setCancelable(false)
+            alphaDialog.show()
+            return
+        }
+
+        showTutorialDialogIfNeeded(prefs)
+    }
+
+    private fun showTutorialDialogIfNeeded(prefs: android.content.SharedPreferences) {
         if (!prefs.getBoolean(prefFirstTimeTutorial, false)) {
             val dialog = Dialog(this)
             dialog.setContentView(R.layout.dialog_first_time_tutorial)
