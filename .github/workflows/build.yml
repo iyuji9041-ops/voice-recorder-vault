@@ -3,9 +3,18 @@ name: Android Build & Lint CI
 on:
   push:
     branches: [ "**" ]
+    tags: [ "v*" ]
   pull_request:
     branches: [ "**" ]
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Optional tag name to publish a GitHub Release (e.g. v1.0.3)'
+        required: false
+        default: ''
+
+permissions:
+  contents: write
 
 jobs:
   build:
@@ -51,3 +60,24 @@ jobs:
         with:
           name: lint-reports
           path: app/build/reports/lint-results*.*
+
+      - name: Publish GitHub Release
+        if: success() && (startsWith(github.ref, 'refs/tags/v') || inputs.release_tag != '')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ inputs.release_tag != '' && inputs.release_tag || github.ref_name }}
+        run: |
+          mkdir -p release-assets
+          DEBUG_APK=$(find app/build/outputs/apk/debug -name '*.apk' | head -n 1)
+          RELEASE_APK=$(find app/build/outputs/apk/release -name '*.apk' | head -n 1)
+          cp "$DEBUG_APK" "release-assets/voice-recorder-vault-${RELEASE_TAG}-debug.apk"
+          cp "$RELEASE_APK" "release-assets/voice-recorder-vault-${RELEASE_TAG}-release.apk"
+          cp "$RELEASE_APK" "release-assets/voice-recorder-vault-${RELEASE_TAG}.apk"
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh release upload "$RELEASE_TAG" release-assets/*.apk --clobber
+          else
+            gh release create "$RELEASE_TAG" release-assets/*.apk \
+              --target "${{ github.sha }}" \
+              --title "Voice Recorder & Secure Vault ${RELEASE_TAG} (Alpha)" \
+              --generate-notes
+          fi
